@@ -8,5 +8,8 @@ scipy>=1.11
 # Live weather (Open-Meteo API)
 requests>=2.31
 
+# Production web server used by the hosting site (Render).
+gunicorn>=23.0; sys_platform != "win32"
+
 # Tests (optional, for tests/)
 pytest>=8.0
