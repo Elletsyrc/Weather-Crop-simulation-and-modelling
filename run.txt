@@ -1,0 +1,224 @@
+=====================================================================
+  CAMARINES NORTE CLIMATE–PALAY SIMULATOR (Python / Flask)
+  HOW TO COMPILE AND RUN
+=====================================================================
+
+A NOTE ON "COMPILING"
+---------------------
+Python is not compiled into an .exe like C or VB.NET. Python reads
+the .py files and runs them directly. The closest step to compiling is
+STEP 5 below: it checks every file for syntax errors before running.
+The HTML, CSS and JavaScript files need no compiling; Flask sends them
+to the browser as they are.
+
+
+---------------------------------------------------------------------
+STEP 1. INSTALL PYTHON (only once)
+---------------------------------------------------------------------
+1. Download Python 3.10 or newer from https://www.python.org/downloads/
+2. Run the installer.
+   IMPORTANT: tick "Add python.exe to PATH" on the first screen.
+3. Check it worked. Open Command Prompt (Windows key, type "cmd") and run:
+
+       python --version
+
+   You should see something like: Python 3.12.x
+   If it says "not recognized", try:   py --version
+   (If "py" works, type "py" instead of "python" in every step below.)
+
+
+---------------------------------------------------------------------
+STEP 2. GET THE PROJECT FOLDER
+---------------------------------------------------------------------
+1. Unzip camarines_norte_simulator.zip (right-click → Extract All).
+2. You should have this folder:
+
+       camarines_norte_simulator\
+       ├── app.py
+       ├── requirements.txt
+       ├── README.md
+       ├── run.txt                (this file)
+       ├── simulator\             (the math)
+       ├── routes\                (the API)
+       ├── templates\             (the HTML pages)
+       ├── static\css\  static\js\   (style and charts)
+       └── tests\                 (automatic checks)
+
+
+---------------------------------------------------------------------
+STEP 3. OPEN A TERMINAL IN THE PROJECT FOLDER
+---------------------------------------------------------------------
+Easiest way on Windows:
+   Open the camarines_norte_simulator folder in File Explorer, click
+   the address bar, type   cmd   and press Enter.
+
+Or in Command Prompt:
+
+       cd C:\path\to\camarines_norte_simulator
+
+(In VS Code: File → Open Folder → choose the folder, then
+ Terminal → New Terminal.)
+
+
+---------------------------------------------------------------------
+STEP 4. CREATE A VIRTUAL ENVIRONMENT AND INSTALL PACKAGES (only once)
+---------------------------------------------------------------------
+A virtual environment keeps this project's packages separate from
+everything else on your computer.
+
+WINDOWS (Command Prompt):
+
+       python -m venv venv
+       venv\Scripts\activate
+       pip install -r requirements.txt
+
+WINDOWS (PowerShell): same, but activate with
+
+       venv\Scripts\Activate.ps1
+
+   If PowerShell says "running scripts is disabled", run this once
+   and then activate again:
+
+       Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+
+macOS / LINUX:
+
+       python3 -m venv venv
+       source venv/bin/activate
+       pip install -r requirements.txt
+
+When it works, the line starts with (venv). The install downloads
+Flask, NumPy, SciPy, requests and pytest (needs internet, about 1–2 minutes).
+
+
+---------------------------------------------------------------------
+STEP 5. "COMPILE": CHECK ALL FILES FOR ERRORS (optional)
+---------------------------------------------------------------------
+This turns every .py file into bytecode and stops at the first syntax
+error. If nothing says "Error", all files are fine.
+
+       python -m compileall -q app.py simulator routes tests
+
+
+---------------------------------------------------------------------
+STEP 6. RUN THE TESTS (optional, recommended before presenting)
+---------------------------------------------------------------------
+       pytest -v
+
+Expected result at the end:   63 passed
+
+The tests check that the Python version reproduces:
+  • the paper's r, p-value, slope and out-of-sample R² for all 4 drivers
+  • the paper's baseline chance of a low year (10%, 16%, 22%, 23%)
+  • the exact same random numbers and results as the original HTML
+  • the harvest header: 4,800 mm, 5 ha, 4 t/ha → 20.00 MT vs 18.22 MT
+
+
+---------------------------------------------------------------------
+STEP 7. RUN THE APP
+---------------------------------------------------------------------
+       python app.py
+
+You will see:
+
+       Camarines Norte simulator running at http://127.0.0.1:5000
+
+Open that address in Chrome, Edge or Firefox:
+
+       http://127.0.0.1:5000
+
+Keep the terminal open while you use the app. Closing it stops the app.
+
+TO STOP THE APP: click the terminal and press  Ctrl + C
+
+
+---------------------------------------------------------------------
+NEXT TIME (after the first setup)
+---------------------------------------------------------------------
+You only need steps 3, activate, and 7:
+
+       cd C:\path\to\camarines_norte_simulator
+       venv\Scripts\activate
+       python app.py
+
+
+---------------------------------------------------------------------
+OPTIONAL SETTINGS
+---------------------------------------------------------------------
+Use another port (if 5000 is busy):
+
+       set PORT=8000                  (Windows Command Prompt)
+       $env:PORT=8000                 (Windows PowerShell)
+       export PORT=8000               (macOS / Linux)
+       python app.py
+
+Open it from a phone or another laptop on the SAME Wi-Fi:
+
+       set HOST=0.0.0.0
+       python app.py
+
+   Then find your computer's IP address (run:  ipconfig  and look for
+   "IPv4 Address", e.g. 192.168.1.15) and open on the other device:
+   http://192.168.1.15:5000
+   Windows Firewall may ask for permission the first time: allow it on
+   private networks.
+
+Turn off debug mode (for a demo):
+
+       set FLASK_DEBUG=0
+       python app.py
+
+
+---------------------------------------------------------------------
+USING THE APP
+---------------------------------------------------------------------
+🗂️ Historical data & climate analysis   (opens first)
+   Click a year button or any bar to see that year in detail.
+
+📊 Climate simulator
+   1. Move a climate slider or type an exact value.
+   2. Enter the hectares planted (yield per hectare defaults to 4 t/ha).
+   3. Read "Expected yield vs resulted yield" at the top: the expected
+      and resulted harvest in metric tons (MT) and the difference.
+   Click a driver card, map chip or chart panel to switch drivers.
+
+☁️ Live weather check   (needs internet)
+   Enter area and yield, choose a window, press
+   "Get current weather data". Weather comes from Open-Meteo (free,
+   no account or API key needed).
+
+
+---------------------------------------------------------------------
+TROUBLESHOOTING
+---------------------------------------------------------------------
+'python' is not recognized
+   → Reinstall Python with "Add python.exe to PATH" ticked, or use
+     "py" instead of "python".
+
+ModuleNotFoundError: No module named 'flask' (or numpy, scipy…)
+   → The virtual environment is not active. Run
+     venv\Scripts\activate   then   pip install -r requirements.txt
+
+pip install fails
+   → Check your internet connection, then run:
+     python -m pip install --upgrade pip
+     pip install -r requirements.txt
+
+"Address already in use" / port 5000 busy
+   → Another program uses port 5000. Use another port (see above).
+
+Red box at the top: "Cannot reach the Python server"
+   → The terminal running python app.py was closed or stopped.
+     Run python app.py again and reload the page.
+
+Live weather check: "Could not get weather data"
+   → No internet, or Open-Meteo is busy. Try again in a minute.
+     The other two tabs work offline.
+
+Page looks old or charts are blank after changing files
+   → Press Ctrl + F5 to reload without the cache.
+
+pytest is not recognized
+   → Activate the virtual environment first, or run:
+     python -m pytest -v
+=====================================================================

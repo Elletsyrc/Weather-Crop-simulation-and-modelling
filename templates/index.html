@@ -1,0 +1,10 @@
+{# index.html: the single page. Extends base.html and includes the three tabs.
+   The historical tab is open when the page loads; the other two start hidden
+   and are switched by the tab bar (controls.js). #}
+{% extends "base.html" %}
+
+{% block content %}
+{% include "partials/tab_simulator.html" %}
+{% include "partials/tab_history.html" %}
+{% include "partials/tab_weather.html" %}
+{% endblock %}

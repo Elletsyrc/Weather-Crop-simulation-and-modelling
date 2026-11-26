@@ -1,0 +1,29 @@
+{# tab_weather.html: ☁️ Live weather check tab.
+   The button calls POST /api/weather; changing the area, yield or driver calls
+   POST /api/weather/judge (no new download). weather_charts.js draws the canvases. #}
+<section id="wx" class="wxp" style="display:none">
+<div class="card"><h2>🌾 Live weather check for your rice crop</h2>
+<p class="hint" style="margin:0 0 10px">Enter your crop, then press the button. The app downloads recent weather for Daet (the station the paper uses) from Open-Meteo, compares it with the same calendar dates in 2020–2025, feeds the difference into the fitted regression of the simulator tab, and tells you whether your yield is expected to decrease, stay the same or increase.</p>
+<div class="wxf">
+<label>Area planted (ha)<input type="number" id="wa" min="0" step="any" value="1"></label>
+<label>Expected yield (t/ha of palay)<input type="number" id="wy" min="0" step="any" value="4"></label>
+<label>Weather window<select id="ww"><option value="30">Last 30 days</option><option value="60">Last 60 days</option><option value="90">Last 90 days</option></select></label>
+<label>Judge by<select id="wd"><option value="0">Rainfall (the only significant driver)</option><option value="1">Mean temperature</option></select></label>
+</div>
+<div class="btns"><button id="wg" class="go">☁ Get current weather data</button></div>
+<p class="hint" id="wst" role="status">No weather loaded yet. Needs an internet connection.</p></div>
+<div class="card vd" id="wv" style="display:none"></div>
+<div class="card" id="wdt" style="display:none"></div>
+<div id="wch" style="display:none;gap:14px">
+<div class="two">
+<div class="card"><h2>Daily rainfall vs normal</h2><canvas id="wc1" style="height:230px"></canvas>
+<p class="hint">Bars are rain on each recent day. The dashed line is the average for the same dates in 2020–2025 (smoothed over 7 days).</p></div>
+<div class="card"><h2>Daily temperature vs normal</h2><canvas id="wc2" style="height:230px"></canvas>
+<p class="hint">Solid line is the recent daily mean temperature. The dashed line is the 2020–2025 average for the same dates (smoothed over 7 days).</p></div>
+</div>
+<div class="card"><h2>Your yield: before and after the weather adjustment</h2><canvas id="wc3" style="height:230px"></canvas>
+<p class="hint">Grey bar is the yield you entered. The coloured bar is the model's expected yield under the recent weather, with the line showing the 5th–95th percentile of simulated years. Green means increase, amber stay, red decrease.</p></div>
+</div>
+<div class="card"><details><summary>Limits of this check</summary>
+<p class="sm">The model is annual and was fitted to six years, so a few weeks of weather is only a rough signal. The check assumes the recent difference from normal (for example 30% less rain than usual for these dates) would hold for the whole year, applied to the 2020–2025 average. It ignores the growth stage of your crop, irrigation, variety, pests and any typhoon still to come. Cyclone wind and frequency are not used because live weather cannot tell them. Treat the answer as a scenario, not a forecast.</p></details></div>
+</section>
