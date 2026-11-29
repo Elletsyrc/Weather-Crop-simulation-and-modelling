@@ -1,0 +1,57 @@
+{# tab_simulator.html: 📊 Climate simulator tab.
+   Left:  section 1 (climate sliders built by controls.js inside #sl, crop planted inputs, presets).
+   Right: expected vs resulted yield header (#yh), rice field (#rc), province map (#map),
+          10,000 simulated years (#ch), cause and effect (#cs), expected vs resulted chart (#ey),
+          driver cards (#cards) and "How the model works" with the editable data table. #}
+<div class="grid" style="display:none">
+<section id="ctl" class="card">
+<h2>1. Change the climate</h2>
+<p class="hint" style="margin:0 0 10px">Sliders start at the 2020–2025 average. You can also type any exact value in the box under each slider (values outside the observed range are allowed but flagged). The green band is the range actually seen in the data; the model is only trustworthy inside it.</p>
+<div id="sl"></div>
+<h2 style="margin:14px 0 6px">🌱 Your crop planted</h2>
+<p class="hint" style="margin:0 0 8px">Enter how many hectares you planted. The yield per hectare starts at a default of 4 t/ha (a typical palay yield); change it only if you know your own. The results show the harvest in metric tons (MT).</p>
+<div class="sb"><div class="sh"><b>📐 Area planted</b><span id="rav"></span></div><div class="rg"><input type="range" id="ras" min="0" max="20" step="0.1" value="1" aria-label="Area planted"></div><label class="nl">Or type an exact value <input type="number" id="ra" min="0" step="any" value="1" aria-label="Area planted exact value"> ha</label></div>
+<div class="sb"><div class="sh"><b>🌾 Yield per hectare (default 4)</b><span id="ryv"></span></div><div class="rg"><input type="range" id="rys" min="0" max="10" step="0.05" value="4" aria-label="Yield in an average year"></div><label class="nl">Or type an exact value <input type="number" id="ry" min="0" step="any" value="4" aria-label="Yield exact value"> t/ha</label></div>
+<label class="ck"><input type="checkbox" id="lk"><span>Link temperature to rainfall (in the data, wetter years were warmer, r = <b id="rrt"></b>)</span></label>
+<label class="ck"><input type="checkbox" id="ex"><span>Allow values beyond the observed range (unreliable; for demonstration)</span></label>
+<div class="btns"><button id="b0">Reset</button><button id="b1">Dry year (−10% rain)</button><button id="b2">Wet year (+10% rain)</button><button id="b3">Hotter (+0.5 °C)</button><button id="b4">Stormy (+20 km/h, +1 cyclone)</button></div>
+<div class="btns"><select id="yr" aria-label="Replay a past year"></select><button id="sw" class="go">▶ Sweep once (slow)</button></div>
+<p class="hint">The sweep moves the selected driver slowly, once, from the lowest to the highest value seen in the data (about 16 seconds) and then stops at the highest value. Press Reset to go back to the average. Replay sets all four sliders to a past year.</p>
+</section>
+<section id="res">
+<div class="card vd" id="yh"></div>
+<div class="card"><h2>🌾 Your rice field under this climate</h2>
+<canvas id="rc" style="height:290px" role="img" aria-label="Animated rice field that grows taller and denser or thinner and paler as the model expects more or less palay"></canvas>
+<div class="btns"><button id="rg" class="go">▶ Grow the crop again</button></div>
+<p class="hint" id="rcap" role="status"></p>
+<p class="hint">The field follows the driver selected above the map. Plants grow taller, thicker and greener with more grain when the model expects more palay than an average year, and shrink, thin out and turn pale when it expects less. The dashed line marks the height of an average year. Rain, sun and wind change with the driver value. The animation plays once, counts the harvest up to the value your area and yield give under this climate, and then stops.</p></div>
+<div class="two">
+<div class="card"><h2>Province map: does palay increase, stay or decrease?</h2>
+<div class="chips" id="chips"></div>
+<svg viewBox="0 0 400 350" id="map" role="img" aria-label="Schematic map of the twelve municipalities of Camarines Norte"></svg>
+<div class="lg"><span><i style="background:hsl(140,60%,52%)"></i>Increase (above +1%)</span><span><i style="background:hsl(48,75%,62%)"></i>Stay (within ±1%)</span><span><i style="background:hsl(10,75%,58%)"></i>Decrease (below −1%)</span></div>
+<label class="ck"><input type="checkbox" id="lc"><span>Vary by municipality (illustrative assumption: coast feels more change, inland less; not in the paper, which uses one Daet station for the whole province)</span></label>
+<p class="hint">Schematic layout, not to scale. Darker colour = bigger change.</p></div>
+<div class="card"><h2>10,000 simulated years</h2><canvas id="ch"></canvas>
+<p class="hint">Each bar counts simulated years. Red bars fall below the low-year line (Y*). The grey outline is the baseline. When the shape slides left, palay falls and low years become more likely.</p></div>
+</div>
+<div class="card"><h2>Cause and effect: your climate inputs and the calculated palay</h2><canvas id="cs" role="img" aria-label="Four charts showing calculated palay against each climate input you set"></canvas>
+<p class="hint">Each panel is one cause (a climate input) and its effect (calculated palay). The blue line is what the model calculates for every value of that input, the light blue band is the range a single year could land in (about 90%), and the green strip is the range seen in 2020–2025. The coloured dot is the value you entered and the palay it produces: green means more than average, amber about the same, red less. The grey dashed line is average palay; the red dashed line is the low-year line. Click a panel to make it the selected driver.</p></div>
+<div class="card"><h2>🎯 Expected yield vs resulted yield under your climate inputs</h2>
+<canvas id="ey" style="height:310px" role="img" aria-label="Bar chart comparing the expected yield with the yield resulting from each climate input"></canvas>
+<p class="sm" id="eyc" style="margin:6px 0 0"></p>
+<p class="hint">Expected yield (grey) is the yield you entered for an average year under “Your crop planted” in section 1. Resulted yield is what the model calculates once each climate input is set to the value you chose: green is more than expected, amber about the same, red less. The line on each bar is the 5th–95th percentile range of simulated years. Each driver is its own one-variable model, so the four results must not be added together. Click a group to select that driver.</p></div>
+<div class="card"><h2>All four drivers (click one to show it above)</h2><div class="cards" id="cards"></div><p class="sm mu" id="sumn" style="margin-bottom:0"></p></div>
+<div class="card"><details><summary>How the model works</summary>
+<p>Each driver X (rainfall, mean temperature, cyclone wind, cyclone count) is paired with annual palay Y in a simple linear regression, <span class="eq">Y = β₀ + β₁X + ε</span>, fitted by least squares. The Pearson correlation <span class="eq">r = Σ(x−x̄)(y−ȳ) / √[Σ(x−x̄)²Σ(y−ȳ)²]</span> gives direction and strength; its p-value comes from <span class="eq">t = r√(n−2)/√(1−r²)</span> with n−2 = 4 degrees of freedom. Slope and correlation are linked by <span class="eq">β₁ = r·s<sub>Y</sub>/s<sub>X</sub></span>.</p>
+<p>The Monte Carlo step draws K = 10,000 times: <span class="eq">σ² = RSS/χ²(n−2)</span>, the coefficients from <span class="eq">N(β̂, σ²(XᵀX)⁻¹)</span>, then <span class="eq">Y = β₀ + β₁x<sub>s</sub> + ε</span>, ε ~ N(0, σ²). The low-year line is Y* = mean − 1 SD of the six production values. The shortfall probability is the share of draws below Y*. Random numbers are fixed (seed) so the charts move smoothly when you move a slider.</p>
+<p>“Change %” is β₁·Δx divided by mean production. Each driver is its own one-variable model, so their effects must not be added: rainfall and temperature carry the same signal.</p>
+<div class="btns"><button id="rs">Re-roll random draws</button></div>
+<h2 style="margin-top:12px">Data (editable; change a value to see every statistic update)</h2>
+<div class="ov"><table id="dt"></table></div><div class="btns"><button id="dr">Restore paper data</button></div>
+<h2 style="margin-top:12px">Check against the paper</h2><div class="ov"><table id="vf"></table></div>
+<p class="hint">Shortfall probabilities vary by about ±1 point between random seeds. Outputs are rounded to the nearest 100 MT in the verdict, as in the paper.</p>
+</details>
+<details><summary>Limits you should keep in mind</summary>
+<p class="sm">Six annual points support association, not causation. Only rainfall is significant (p = 0.038) and it would fail a multiple-comparison correction. Production volume is used, not yield per hectare; area harvested, irrigation and varieties are missing. One Daet station stands in for twelve municipalities, and cyclone counts cover the whole Philippine Area of Responsibility rather than storms that hit the province.</p></details></div>
+</section></div>

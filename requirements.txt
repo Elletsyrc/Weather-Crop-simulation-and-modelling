@@ -1,0 +1,12 @@
+# Web server
+flask>=3.0,<4.0
+
+# Statistics and Monte Carlo simulation
+numpy>=1.26
+scipy>=1.11
+
+# Live weather (Open-Meteo API)
+requests>=2.31
+
+# Tests (optional, for tests/)
+pytest>=8.0

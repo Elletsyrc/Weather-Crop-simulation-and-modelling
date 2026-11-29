@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+{# base.html: page shell shared by every view: <head>, header, tab bar, theme, scripts. #}
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Simulator of climate variability and palay (rice) production in Camarines Norte, 2020–2025.">
+<title>{% block title %}Camarines Norte Climate–Palay Simulator{% endblock %}</title>
+{# Theme: follows the device's light or dark mode. Light/dark colours live in style.css
+   (:root, prefers-color-scheme and [data-theme]). A saved choice is applied before paint. #}
+<script>
+try{const t=localStorage.getItem('cn-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch(e){}
+</script>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🌾</text></svg>">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+{% block head %}{% endblock %}
+</head>
+{# data-api tells static/js/api.js where the Flask API lives (works behind a sub-path too). #}
+<body data-api="{{ request.script_root }}/api">
+<header>
+<h1>🌾 Camarines Norte: climate and palay simulator</h1>
+<p>Built from the paper “Simulation-Based Analysis of Climate Variability and Rice Productivity in Camarines Norte” (2020–2025, six years of data). It shows what the fitted model produces under the climate you choose. It is not a forecast.</p>
+<div class="steps"><span>1. Move a climate slider</span><span>2. Watch the map and charts move</span><span>3. Read the verdict and the risk of a low year</span></div>
+</header>
+<nav class="tabs" id="tabs" aria-label="Simulator views"><button class="on" data-t="hist">🗂️ Historical data &amp; climate analysis</button><button data-t="sim">📊 Climate simulator</button><button data-t="wx">☁️ Live weather check</button></nav>
+<noscript><div class="card warn" style="max-width:1240px;margin:12px auto">This simulator needs JavaScript to draw its charts. Please enable JavaScript and reload the page.</div></noscript>
+{# Shown by api.js when the Python server cannot be reached or returns an error. #}
+<div id="apierr" class="card warn" role="alert" hidden style="max-width:1240px;margin:12px auto"></div>
+
+{% block content %}{% endblock %}
+
+{# Scripts: api.js first (other files use it), controls.js last (it starts the app). #}
+<script src="{{ url_for('static', filename='js/api.js') }}"></script>
+<script src="{{ url_for('static', filename='js/charts.js') }}"></script>
+<script src="{{ url_for('static', filename='js/map.js') }}"></script>
+<script src="{{ url_for('static', filename='js/rice_field.js') }}"></script>
+<script src="{{ url_for('static', filename='js/history_charts.js') }}"></script>
+<script src="{{ url_for('static', filename='js/weather_charts.js') }}"></script>
+<script src="{{ url_for('static', filename='js/controls.js') }}"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

@@ -1,0 +1,31 @@
+{# tab_history.html: 🗂️ Historical data & climate analysis tab (open on page load).
+   Every number comes from GET /api/history; history_charts.js draws the canvases. #}
+<section id="hist" class="wxp">
+<div class="card"><h2>🗂️ Historical data and climate analysis, 2020–2026</h2>
+<p class="hint" style="margin:0 0 8px">Annual palay production of Camarines Norte, Daet climate (monthly station data) and tropical cyclones in the Philippine Area of Responsibility (PAR). Palay comes from the Annual tab, climate from the Daet Monthly tab and cyclones from the Typhoons tab. Blank means no data yet (2026). Click a year button, or a bar in any chart, to see that year in detail.</p>
+<div class="chips" id="hy"></div><ul class="sm" id="hi" style="margin:6px 0 0;padding-left:18px"></ul></div>
+<div class="cards" id="hk"></div>
+<div class="card vd" id="hv"></div>
+<div class="two">
+<div class="card"><h2>🌾 Total palay production by year (MT)</h2><canvas id="hc1" style="height:250px"></canvas><p class="hint">Bar colour shows whether palay was above, near or below the 2020–2025 average (dashed line).</p></div>
+<div class="card"><h2>🌧️ Total annual rainfall (mm)</h2><canvas id="hc2" style="height:250px"></canvas><p class="hint">Bar colour shows whether the year was wet, normal or dry compared with the 2020–2025 average (dashed line).</p></div>
+</div>
+<div class="two">
+<div class="card"><h2>🌡️ Mean temperature by year (°C)</h2><canvas id="hc3" style="height:250px"></canvas><p class="hint">Average mean temperature (TMEAN) at Daet; the dashed line is the 2020–2025 average.</p></div>
+<div class="card"><h2>🌀 Tropical cyclones per year and their wind speed</h2><canvas id="hc4" style="height:250px"></canvas><p class="hint">Bars are the number of PAR cyclones (left scale). The line is their average wind speed in km/h (right scale).</p></div>
+</div>
+<div class="two">
+<div class="card"><h2>📈 Palay vs climate, year by year</h2><div class="btns"><select id="hxs" aria-label="Climate variable"><option value="3">Annual rainfall (mm)</option><option value="4">Mean temperature (°C)</option><option value="7">Cyclone wind speed (km/h)</option><option value="5">Number of cyclones</option></select></div><canvas id="hc5" style="height:250px"></canvas><p class="hint">Each dot is one year (dot colour = palay above, near or below average). The line is the straight-line fit.</p></div>
+<div class="card"><h2>🔗 How strongly each climate factor moves with palay</h2><canvas id="hc6" style="height:250px"></canvas><p class="hint">Pearson r against total palay. A star means p &lt; 0.05. With six years, a weak result mostly means low statistical power.</p></div>
+</div>
+<div class="card"><h2>📊 Palay, rainfall and temperature compared (average = 100)</h2><canvas id="hc7" style="height:250px"></canvas><p class="hint">Each line is shown as a percentage of its own 2020–2025 average, so the three can share one scale. The dashed line is 100, the average. Rainfall rising while palay falls is the pattern the paper reports.</p></div>
+<div class="card"><h2>🗓️ Data table with colour scales</h2><div class="ov"><table id="ht"></table></div>
+<p class="hint">Darker shading means a higher value within that column. The 2026 row is blank because no data has been entered yet.</p></div>
+<div class="card"><h2>🎨 What the colour indicators mean</h2>
+<div class="hl"><span><b>Palay</b> (vs 2020–2025 average):</span><span><i class="hdot" style="background:var(--up)"></i>above, more than +5%</span><span><i class="hdot" style="background:var(--st)"></i>near average</span><span><i class="hdot" style="background:var(--dn)"></i>below, more than −5%</span></div>
+<div class="hl"><span><b>Rainfall</b> (total vs average):</span><span><i class="hdot" style="background:var(--ln)"></i>wet, more than +5%</span><span><i class="hdot" style="background:var(--up)"></i>normal</span><span><i class="hdot" style="background:var(--st)"></i>dry, more than −5%</span></div>
+<div class="hl"><span><b>Temperature</b> (TMEAN vs average):</span><span><i class="hdot" style="background:var(--dn)"></i>warm, more than +0.3 °C</span><span><i class="hdot" style="background:var(--up)"></i>normal</span><span><i class="hdot" style="background:var(--ln)"></i>cool, more than −0.3 °C</span></div>
+<div class="hl"><span><b>Cyclones</b>:</span><span><i class="hdot" style="background:var(--up)"></i>quiet (0–1)</span><span><i class="hdot" style="background:var(--st)"></i>active (2–3)</span><span><i class="hdot" style="background:var(--dn)"></i>severe (4 or more)</span></div>
+<div class="hl"><span><b>Cyclone wind</b> (average):</span><span><i class="hdot" style="background:var(--up)"></i>below 62 km/h, depression</span><span><i class="hdot" style="background:var(--ln)"></i>62–88, tropical storm</span><span><i class="hdot" style="background:var(--st)"></i>89–117, severe tropical storm</span><span><i class="hdot" style="background:var(--dn)"></i>118 or more, typhoon strength</span></div>
+<details><summary>Limits you should keep in mind</summary><p class="sm">This tab describes the six years of data; it does not prove cause and effect. One Daet station stands in for the whole province, and cyclone counts cover the whole PAR, not only storms that hit Camarines Norte. Wet, warm and similar labels are relative to this six-year average, not to a 30-year climate normal.</p></details></div>
+</section>
