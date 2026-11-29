@@ -13,17 +13,17 @@ from __future__ import annotations
 from flask import Blueprint, jsonify, request
 
 from simulator import model, yield_calc
-from simulator.data import V
+from simulator.data import MAX_HITS, TYPHOON_SOURCES, V
 
 from . import as_bool, as_float, as_int, body
 
 bp = Blueprint("simulate", __name__)
 
 
-def _run(values, selected=0, linked=False, local=False, fast=False,
-         area=yield_calc.DEFAULT_AREA_HA, yield_per_ha=yield_calc.DEFAULT_YIELD_T_HA) -> dict:
+def _run(values, selected=model.COMBINED, linked=False, local=False, fast=False,
+         area=yield_calc.DEFAULT_AREA_HA, yield_per_ha=yield_calc.DEFAULT_YIELD_T_HA, typhoon="none") -> dict:
     """Run the simulation and attach the harvest views."""
-    out = model.simulate(values, selected=selected, linked=linked, local=local, fast=fast)
+    out = model.simulate(values, selected=selected, linked=linked, local=local, fast=fast, typhoon=typhoon)
     out["crop"] = {"area_ha": area, "yield_t_ha": yield_per_ha}
     out.update(yield_calc.all_views(out, area, yield_per_ha))
     return out
@@ -36,13 +36,17 @@ def init():
     st = model.state()
     return jsonify(
         drivers=[v.to_dict() for v in V],
+        combined={"index": model.COMBINED, "name": model.COMBINED_NAME, "icon": model.COMBINED_ICON},
+        typhoons=model.typhoon_options(),
+        typhoon_sources=TYPHOON_SOURCES,
+        storm_max_hits=MAX_HITS,
         ranges=model.slider_ranges(extended),
         presets=model.presets(),
         years=[int(r[0]) for r in st.data],
         models=model.models_summary(),
         verification=model.verification(),
         defaults={"area_ha": yield_calc.DEFAULT_AREA_HA, "yield_t_ha": yield_calc.DEFAULT_YIELD_T_HA,
-                  "values": model.averages(), "selected": 0},
+                  "values": model.averages(), "selected": model.COMBINED, "typhoon": "none"},
         result=_run(model.averages()),
     )
 
@@ -54,7 +58,8 @@ def simulate():
     Body (all optional):
     {
       "values":   [rain_mm, temp_c, wind_kmh, cyclones],   default: 2020–2025 averages
-      "selected": 0,          driver shown on the map/histogram (0 rain, 1 temp, 2 wind, 3 cyclones)
+      "selected": 4,          view: 0 rain, 1 temp, 2 wind, 3 cyclones (one driver), 4 all inputs combined
+      "typhoon":  "none",     tropical cyclone hitting the province: none, td, ts, ty, sty
       "linked":   false,      temperature follows rainfall
       "local":    false,      vary the map by municipality
       "fast":     false,      lighter simulation while dragging a slider
@@ -76,7 +81,8 @@ def simulate():
     yield_per_ha = as_float(b.get("yield"), yield_calc.DEFAULT_YIELD_T_HA, "yield")
     return jsonify(_run(
         values,
-        selected=as_int(b.get("selected"), 0, "selected"),
+        selected=as_int(b.get("selected"), model.COMBINED, "selected"),
+        typhoon=str(b.get("typhoon") or "none"),
         linked=as_bool(b.get("linked")),
         local=as_bool(b.get("local")),
         fast=as_bool(b.get("fast")),

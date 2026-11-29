@@ -5,7 +5,7 @@
  * This file builds the SVG once and recolours it on every result.
  *
  *   MapView.update(result)   recolour the map and highlight the selected driver chip
- * Clicking a chip calls App.select(i).
+ * Clicking a chip calls App.select(i); the first chip (4) is "All inputs combined".
  */
 'use strict';
 
@@ -35,7 +35,8 @@ const MapView = (() => {
   function buildChips() {
     const box = $('#chips');
     if (!box || box.childElementCount || typeof App === 'undefined' || !App.drivers.length) return;
-    box.innerHTML = App.drivers.map((v, i) => `<button data-i="${i}" aria-pressed="false">${v.icon} ${v.name}</button>`).join('');
+    box.innerHTML = '<button data-i="4" aria-pressed="false">🌐 All inputs combined</button>' +
+      App.drivers.map((v, i) => `<button data-i="${i}" aria-pressed="false">${v.icon} ${v.name}</button>`).join('');
     box.addEventListener('click', e => {
       const b = e.target.closest('button');
       if (b) App.select(+b.dataset.i);
@@ -53,8 +54,8 @@ const MapView = (() => {
       poly.querySelector('title').textContent = t.title;
       $('#m_' + t.code).textContent = t.label;
     });
-    document.querySelectorAll('#chips button').forEach((b, i) => {
-      const on = i == result.selected;
+    document.querySelectorAll('#chips button').forEach(b => {
+      const on = +b.dataset.i == result.selected;
       b.classList.toggle('on', on);
       b.setAttribute('aria-pressed', on);
     });

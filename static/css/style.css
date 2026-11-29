@@ -71,3 +71,10 @@ td input{width:84px;font:inherit;background:var(--bg);color:var(--tx);border:1px
 #apierr b{color:var(--dn)}
 .busy{cursor:progress}
 td input.bad{border-color:var(--dn);color:var(--dn)}
+/* "What moved your harvest" table in the expected vs resulted header */
+table.bk{margin:4px 0 2px}
+table.bk td{vertical-align:top;padding:4px 6px}
+table.bk td:first-child{white-space:normal}
+.bkbar{width:22%;min-width:60px}
+.bkbar i{display:block;height:9px;border-radius:5px;margin-top:5px;opacity:.85}
+#ty{font:inherit;padding:5px 8px}

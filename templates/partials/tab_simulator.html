@@ -8,6 +8,14 @@
 <h2>1. Change the climate</h2>
 <p class="hint" style="margin:0 0 10px">Sliders start at the 2020–2025 average. You can also type any exact value in the box under each slider (values outside the observed range are allowed but flagged). The green band is the range actually seen in the data; the model is only trustworthy inside it.</p>
 <div id="sl"></div>
+<div id="tyblock" style="border:1px solid var(--bd);border-radius:10px;padding:8px 10px;margin:4px 0 12px">
+<h2 style="margin:0 0 6px">🌀 Tropical cyclone this season</h2>
+<label class="nl" style="display:block;margin:0 0 4px"><select id="ty" aria-label="Tropical cyclone that hits the province" style="width:100%"></select></label>
+<p class="hint" id="tyh" style="margin:0 0 6px"></p>
+<details class="sm" style="margin:0 0 10px"><summary>Where these storm numbers come from</summary>
+<p class="hint" style="margin:4px 0 0">Wind classes follow PAGASA's official scale. The extra rain and crop damage are <b>not from the paper</b>; they are illustrative values anchored on Philippine typhoon studies:</p>
+<ul class="hint" id="tys" style="margin:4px 0 0;padding-left:18px"></ul></details>
+</div>
 <h2 style="margin:14px 0 6px">🌱 Your crop planted</h2>
 <p class="hint" style="margin:0 0 8px">Enter how many hectares you planted. The yield per hectare starts at a default of 4 t/ha (a typical palay yield); change it only if you know your own. The results show the harvest in metric tons (MT).</p>
 <div class="sb"><div class="sh"><b>📐 Area planted</b><span id="rav"></span></div><div class="rg"><input type="range" id="ras" min="0" max="20" step="0.1" value="1" aria-label="Area planted"></div><label class="nl">Or type an exact value <input type="number" id="ra" min="0" step="any" value="1" aria-label="Area planted exact value"> ha</label></div>
@@ -41,7 +49,7 @@
 <canvas id="ey" style="height:310px" role="img" aria-label="Bar chart comparing the expected yield with the yield resulting from each climate input"></canvas>
 <p class="sm" id="eyc" style="margin:6px 0 0"></p>
 <p class="hint">Expected yield (grey) is the yield you entered for an average year under “Your crop planted” in section 1. Resulted yield is what the model calculates once each climate input is set to the value you chose: green is more than expected, amber about the same, red less. The line on each bar is the 5th–95th percentile range of simulated years. Each driver is its own one-variable model, so the four results must not be added together. Click a group to select that driver.</p></div>
-<div class="card"><h2>All four drivers (click one to show it above)</h2><div class="cards" id="cards"></div><p class="sm mu" id="sumn" style="margin-bottom:0"></p></div>
+<div class="card"><h2>All inputs combined and the four drivers (click one to show it above)</h2><div class="cards" id="cards"></div><p class="sm mu" id="sumn" style="margin-bottom:0"></p></div>
 <div class="card"><details><summary>How the model works</summary>
 <p>Each driver X (rainfall, mean temperature, cyclone wind, cyclone count) is paired with annual palay Y in a simple linear regression, <span class="eq">Y = β₀ + β₁X + ε</span>, fitted by least squares. The Pearson correlation <span class="eq">r = Σ(x−x̄)(y−ȳ) / √[Σ(x−x̄)²Σ(y−ȳ)²]</span> gives direction and strength; its p-value comes from <span class="eq">t = r√(n−2)/√(1−r²)</span> with n−2 = 4 degrees of freedom. Slope and correlation are linked by <span class="eq">β₁ = r·s<sub>Y</sub>/s<sub>X</sub></span>.</p>
 <p>The Monte Carlo step draws K = 10,000 times: <span class="eq">σ² = RSS/χ²(n−2)</span>, the coefficients from <span class="eq">N(β̂, σ²(XᵀX)⁻¹)</span>, then <span class="eq">Y = β₀ + β₁x<sub>s</sub> + ε</span>, ε ~ N(0, σ²). The low-year line is Y* = mean − 1 SD of the six production values. The shortfall probability is the share of draws below Y*. Random numbers are fixed (seed) so the charts move smoothly when you move a slider.</p>

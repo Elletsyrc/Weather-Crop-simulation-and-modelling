@@ -9,6 +9,7 @@ Routes call:
     build()            at start-up, after a data edit, restore or re-roll
     simulate()         every time a slider, box, preset or driver changes
     simulate_one()     one driver at one value (used by the live weather tab)
+    combined()         all four inputs (and an optional typhoon) together, without double counting
     models_summary()   everything the charts need to draw the fitted lines
 """
 
@@ -26,8 +27,11 @@ from .data import (
     COL_YEAR,
     PAPER_STATS,
     TILES,
+    TYPHOONS,
     V,
     Driver,
+    Typhoon,
+    typhoon as get_typhoon,
     column,
     paper_copy,
 )
@@ -51,6 +55,9 @@ from .statistics import Fit, LoocvResult, fit, loocv
 DEFAULT_DRAG_DRAWS = 2000   # lighter simulation while a slider is being dragged
 STAY_BAND = 1.0             # within ±1% of average counts as "stay about the same"
 EXTEND_PAD = 0.6            # "Allow values beyond the observed range" widens each slider by 60%
+COMBINED = 4                # selected = 4 → the "All inputs combined" view (0–3 are the single drivers)
+COMBINED_NAME = "All inputs combined"
+COMBINED_ICON = "🌐"
 
 VERDICT_WORDS = {
     "increase": "INCREASE ▲",
@@ -64,7 +71,10 @@ VERDICT_WORDS = {
 # ---------------------------------------------------------------------------
 def fmt(x: float, d: int = 0) -> str:
     """1234.5 → '1,234.5'; negative numbers use a real minus sign (−)."""
-    return f"{x:,.{d}f}".replace("-", "−", 1)
+    s = f"{x:,.{d}f}"
+    if s.startswith("-") and not s.strip("-0.,"):   # "-0.0" → "0.0"
+        s = s[1:]
+    return s.replace("-", "−", 1)
 
 
 def sg(x: float, d: int = 1) -> str:
@@ -139,6 +149,7 @@ class State:
     y_star: float              # low-year line Y* = mean − 1 SD
     r_rt: float                # correlation of temperature with rainfall
     b_tr: float                # slope of temperature on rainfall (for the "link" checkbox)
+    u: np.ndarray              # K uniform numbers 0–1 (typhoon damage drawn within its range)
 
 
 _state: State | None = None
@@ -181,8 +192,9 @@ def build(seed: int | None = None, draws: int | None = None,
             ))
 
         fr = fit(models[0].x, models[1].x)
+        u = np.random.default_rng(seed).random(k)      # seeded, so results stay reproducible
         _state = State(data=d, seed=seed, k=k, k_drag=kd, draws=z, draws_drag=z_drag,
-                       models=models, ym=ym, ys=ys, y_star=y_star, r_rt=fr.r, b_tr=fr.b1)
+                       models=models, ym=ym, ys=ys, y_star=y_star, r_rt=fr.r, b_tr=fr.b1, u=u)
         return _state
 
 
@@ -337,21 +349,24 @@ def _check_values(values: Sequence[float]) -> list[float]:
     return out
 
 
-def simulate(values: Sequence[float], selected: int = 0, linked: bool = False,
-             local: bool = False, fast: bool = False) -> dict:
+def simulate(values: Sequence[float], selected: int = COMBINED, linked: bool = False,
+             local: bool = False, fast: bool = False, typhoon: str | None = "none") -> dict:
     """Everything the simulator tab shows for one set of slider values.
 
     values    [rainfall mm, mean temperature °C, cyclone wind km/h, cyclone count]
-    selected  driver shown on the map, histogram and verdict (0–3)
+    selected  view shown on the header, map, histogram and rice field:
+              0–3 one driver (the paper's one-variable models), 4 all inputs combined (default)
     linked    temperature follows rainfall
     local     vary the map by municipality (illustrative)
     fast      use the lighter draw set while a slider is being dragged
+    typhoon   'none', 'td', 'ts', 'ty' or 'sty' (only used by the combined view)
     """
     s = state()
     vals = _check_values(values)
-    if not 0 <= int(selected) <= 3:
-        raise ValueError("selected driver must be 0–3")
+    if not 0 <= int(selected) <= COMBINED:
+        raise ValueError("selected view must be 0–3 (one driver) or 4 (all inputs combined)")
     selected = int(selected)
+    ty = get_typhoon(typhoon)
     if linked:
         vals[1] = linked_temperature(vals[0])
 
@@ -361,8 +376,11 @@ def simulate(values: Sequence[float], selected: int = 0, linked: bool = False,
         results.append(r)
         arrays.append(arr)
 
-    sel = results[selected]
-    m = s.models[selected]
+    comb, comb_arr = _combined(vals, ty, fast)
+    if selected == COMBINED:
+        sel, sel_arr, m = comb, comb_arr, s.models[0]      # baseline = rainfall model at the averages
+    else:
+        sel, sel_arr, m = results[selected], arrays[selected], s.models[selected]
     return {
         "values": vals,
         "selected": selected,
@@ -375,16 +393,210 @@ def simulate(values: Sequence[float], selected: int = 0, linked: bool = False,
         "y_sd": s.ys,
         "y_star": s.y_star,
         "r_rt": s.r_rt,
+        "typhoon": ty.to_dict(),
         "results": results,
+        "combined": comb,
         "cards": [_card(r, s.models[r["index"]]) for r in results],
-        "verdict": verdict(sel, m, s),
+        "combined_card": _combined_card(comb),
+        "verdict": combined_verdict(comb, s) if selected == COMBINED else verdict(sel, m, s),
         "note": additivity_note(results, s.r_rt),
         "map": map_tiles(sel["pct"], local),
         "histogram": {
             "start": HIST_START, "width": HIST_WIDTH, "bins": HIST_BINS,
-            "current": histogram(arrays[selected]),
+            "current": histogram(sel_arr),
             "baseline": m.base_hist,
         },
+    }
+
+
+# ---------------------------------------------------------------------------
+# All inputs combined (+ optional typhoon)
+# ---------------------------------------------------------------------------
+def _combined(vals: Sequence[float], ty: Typhoon, fast: bool = False) -> tuple[dict, np.ndarray]:
+    """All four inputs at once, plus an optional tropical cyclone, WITHOUT double counting.
+
+    Rainfall and temperature move together (r ≈ 0.875), so their one-variable effects
+    overlap. A multiple regression cannot separate them with six years (it even flips
+    the sign of temperature). So:
+
+      rainfall        full effect (the only significant driver):   b_R · ΔR
+      temperature     its own effect, minus the part of the change that rainfall already
+                      accounts for (counted once, not twice):      b_T · ΔT_counted
+                        implied = b_TR · ΔR  (warming that comes with this much rain;
+                                              b_TR = 0.00082 °C per mm, paper Sec. IV-D)
+                        overlap = the part of ΔT in the same direction as `implied`,
+                                  at most |implied|
+                        ΔT_counted = ΔT − overlap
+
+    NO CYCLONE SELECTED: the wind and frequency sliders are the paper's PAR averages
+      cyclone wind    b_W · ΔW         cyclone count   b_C · ΔC
+
+    STORM MODE (a category is selected): the wind slider is that category's sustained
+    wind and the frequency slider is the NUMBER OF HITS (n).
+      • The paper's wind and count regressions describe the average of ALL cyclones in the
+        PAR (120 km/h, 2.67 a year), so a weak storm is not a "calmer year": the wind and
+        count can only add harm above those averages:
+            b_W · max(0, W − W̄)      b_C · max(0, n − C̄)
+      • Each hit adds its rain to the year:          b_R · n · rain_mm
+      • Each hit damages the crop still in the field:  survival = (1 − loss)ⁿ,
+        loss rises with the wind inside the category (loss_low → loss_high).
+
+    Uncertainty: each simulated year uses the rainfall model's draw (with its noise) plus
+    the other drivers' slope draws, and a damage share drawn around the wind-based value.
+    """
+    s = state()
+    z = s.draws_drag if fast else s.draws
+    u = s.u[:z.k]
+    mR, mT, mW, mC = s.models
+    R, T, W, C = (float(v) for v in vals)
+    bR, bT, bW, bC = mR.fit.b1, mT.fit.b1, mW.fit.b1, mC.fit.b1
+    W0, C0 = mW.fit.mx, mC.fit.mx
+
+    dR = R - mR.fit.mx
+    dT = T - mT.fit.mx
+    implied = s.b_tr * dR                              # warming that normally comes with this rainfall
+    overlap = math.copysign(min(abs(dT), abs(implied)), dT) if dT * implied > 0 else 0.0
+    dT_extra = dT - overlap                            # temperature change counted on top of rainfall
+
+    storm = ty.key != "none"
+    hits = max(0.0, C) if storm else 0.0
+    if storm:
+        # a storm never makes the year calmer; with 0 hits there is no storm wind at all
+        W_eff = W0 + max(0.0, W - W0) if hits > 0 else W0
+        C_eff = C0 + max(0.0, hits - C0)               # nor gives fewer cyclones than average
+        loss_hit = ty.loss_at(W) if hits > 0 else 0.0  # % per hit at this wind
+        rain_add = ty.rain_mm * hits
+    else:
+        W_eff, C_eff, loss_hit, rain_add = W, C, 0.0, 0.0
+    R_eff = R + rain_add
+
+    # simulated years: sim(f, x) − sim(f, mean) = (drawn slope) × (x − mean)
+    arr = sim(mR.fit, R_eff, z)
+    arr = arr + sim(mT.fit, mT.fit.mx + dT_extra, z) - sim(mT.fit, mT.fit.mx, z)
+    arr = arr + sim(mW.fit, W_eff, z) - sim(mW.fit, W0, z)
+    arr = arr + sim(mC.fit, C_eff, z) - sim(mC.fit, C0, z)
+    if storm and hits > 0:
+        # damage share per simulated year: around the wind-based value, within the category's range
+        span = ty.loss_high - ty.loss_low
+        pos = ty.position(W)
+        draw = np.clip(pos + (u - 0.5) * 0.5, 0, 1)
+        loss = (ty.loss_low + span * draw) / 100
+        arr = arr * (1 - loss) ** hits
+
+    # point estimate and the contribution of each input (MT, province-wide)
+    n_txt = f"{fmt(hits, 0) if abs(hits - round(hits)) < 1e-9 else fmt(hits, 1)}"
+    parts = [
+        ("rain", "🌧️", "Rainfall", bR * dR,
+         f"{sg(dR, 0)} mm vs the 2020–2025 average"),
+        ("temp", "🌡️", "Mean temperature", bT * dT_extra,
+         f"{sg(dT, 2)} °C vs average" + (f"; {sg(overlap, 2)} °C of it already counted in the rainfall effect"
+                                         if abs(overlap) >= 0.005 else "")),
+    ]
+    if storm:
+        parts += [
+            ("wind", ty.icon, f"{ty.name} wind ({fmt(W, 0)} km/h)", bW * (W_eff - W0),
+             f"{fmt(W, 0)} km/h vs the 2020–2025 average of {fmt(W0, 0)} km/h for all PAR cyclones"
+             + ("; only winds above that average reduce palay" if W <= W0 else "")),
+            ("cyclones", ty.icon, f"{ty.name} hits: {n_txt}", bC * (C_eff - C0),
+             f"{n_txt} vs the average of {fmt(C0, 1)} PAR cyclones a year"
+             + ("; only counts above that average reduce palay" if hits <= C0 else "")),
+            ("ty_rain", ty.icon, f"{ty.name}: extra rain", bR * rain_add,
+             f"{n_txt} × {fmt(ty.rain_mm)} mm = +{fmt(rain_add)} mm added to the year"
+             + (f" (year total {fmt(R_eff)} mm is above the highest observed {fmt(mR.hi)} mm; "
+                "the straight line is extended beyond the data)" if R_eff > mR.hi + 1e-9 else "")),
+        ]
+    else:
+        parts += [
+            ("wind", "🌀", "Cyclone wind speed", bW * (W - W0),
+             f"{sg(W - W0, 0)} km/h vs average"),
+            ("cyclones", "🌪️", "Cyclone frequency", bC * (C - C0),
+             f"{sg(C - C0, 1)} cyclones vs average"),
+        ]
+    before_damage = s.ym + sum(p[3] for p in parts)
+    total_loss = 0.0
+    if storm and hits > 0:
+        total_loss = 1 - (1 - loss_hit / 100) ** hits
+        parts.append(("ty_damage", ty.icon, f"{ty.name}: direct crop damage", -before_damage * total_loss,
+                      f"{fmt(loss_hit, 1)}% per hit at {fmt(W, 0)} km/h × {n_txt} "
+                      f"hit{'s' if hits != 1 else ''} = {fmt(total_loss * 100, 1)}% of the crop lost"))
+    total = sum(p[3] for p in parts)
+    pct = total / s.ym * 100
+
+    p5, p95 = percentiles(arr)
+    res = {
+        "index": COMBINED,
+        "key": "all",
+        "name": COMBINED_NAME,
+        "icon": COMBINED_ICON,
+        "unit": "",
+        "xs": None,
+        "dx": 0.0,
+        "pct": pct,
+        "cls": classify(pct),
+        "mu": float(arr.mean()),
+        "sd": float(arr.std(ddof=1)),
+        "p5": p5,
+        "p95": p95,
+        "ps": shortfall_probability(arr, s.y_star),
+        "bp": mR.bp,
+        "bm": mR.bm,
+        "out_of_range": False,
+        "hint": "",
+        "typhoon": ty.to_dict(),
+        "storm": {"active": storm, "hits": hits, "wind": W if storm else None,
+                  "loss_per_hit": loss_hit, "total_loss": total_loss * 100, "rain_added": rain_add,
+                  "in_range": (not storm) or (ty.wind_min <= W <= ty.wind_max)},
+        "effective": {"rain": R_eff, "temp": T, "temp_counted": dT_extra, "temp_overlap": overlap,
+                      "wind": W_eff, "cyclones": C_eff},
+        "breakdown": [{"key": k, "icon": ic, "label": lab, "mt": mt, "pct": mt / s.ym * 100, "note": note}
+                      for k, ic, lab, mt, note in parts],
+    }
+    return res, arr
+
+
+def combined(values: Sequence[float], typhoon: str | None = "none", fast: bool = False) -> dict:
+    """Public helper: the combined result for four climate values and a typhoon option."""
+    return _combined(_check_values(values), get_typhoon(typhoon), fast)[0]
+
+
+def typhoon_options() -> list[dict]:
+    return [t.to_dict() for t in TYPHOONS]
+
+
+def _hits_text(r: dict) -> str:
+    """'2 × tropical depression' style text for the storm in a combined result."""
+    st, ty = r.get("storm") or {}, r["typhoon"]
+    n = st.get("hits", 0)
+    n_txt = fmt(n, 0) if abs(n - round(n)) < 1e-9 else fmt(n, 1)
+    return f"{n_txt} × {ty['name'].lower()}"
+
+
+def _combined_card(r: dict) -> dict:
+    ty = r["typhoon"]
+    return {"index": COMBINED, "name": COMBINED_NAME, "icon": COMBINED_ICON, "cls": r["cls"], "pct": r["pct"],
+            "low_year": r["ps"], "baseline_low_year": r["bp"],
+            "typhoon": ty["name"] if ty["key"] != "none" else "",
+            "sub": "all four sliders" + (f" + {_hits_text(r)}" if ty["key"] != "none" else "")}
+
+
+def combined_verdict(r: dict, s: State) -> dict:
+    c = r["cls"]
+    ty = r["typhoon"]
+    pct_txt = "" if abs(r["pct"]) < 0.05 else sg(r["pct"]) + "%"
+    top = sorted(r["breakdown"], key=lambda b: -abs(b["mt"]))
+    drivers = ", ".join(f"{b['label'].lower()} ({sg(b['pct'])}%)" for b in top[:2] if abs(b["pct"]) >= 0.05)
+    return {
+        "cls": c,
+        "word": VERDICT_WORDS[c],
+        "title": f"Palay production: {VERDICT_WORDS[c]} {pct_txt}".strip(),
+        "mu": r100(r["mu"]), "p5": r100(r["p5"]), "p95": r100(r["p95"]), "y_star": r100(s.y_star),
+        "low_year": r["ps"], "baseline_low_year": r["bp"],
+        "summary": (f"Expected about {fmt(r100(r['mu']))} MT a year (90% of simulated years fall between "
+                    f"{fmt(r100(r['p5']))} and {fmt(r100(r['p95']))} MT). Chance of a low year (below "
+                    f"{fmt(r100(s.y_star))} MT): {fmt(r['ps'] * 100)}% (baseline {fmt(r['bp'] * 100)}%)."),
+        "detail": ("All four climate inputs" + (f" and {_hits_text(r)}" if ty["key"] != "none" else "")
+                   + " are used together. " + (f"Biggest effects: {drivers}." if drivers else
+                                               "All inputs are at their 2020–2025 averages.")),
     }
 
 
@@ -437,10 +649,12 @@ def additivity_note(results: list[dict], r_rt: float) -> str:
     total = sum(r["pct"] for r in results)
     active = sum(1 for r in results if abs(r["pct"]) >= 0.05)
     if active > 1:
-        return (f"Adding the four effects would give {sg(total)}%. Do not read it that way: rainfall and "
-                f"temperature move together (r = {fmt(r_rt, 2)}), so their effects overlap and the sum "
-                "counts the same variation twice. Read each driver on its own.")
-    return "Each driver is a separate one-variable model fitted to six years; effects are not additive."
+        return (f"Simply adding the four cards would give {sg(total)}%, but rainfall and temperature move "
+                f"together (r = {fmt(r_rt, 2)}), so that sum counts the same variation twice. "
+                f"{COMBINED_ICON} {COMBINED_NAME} avoids this: the part of a temperature change that "
+                "normally comes with the rainfall you set is counted only once.")
+    return (f"Each card is the paper's one-variable model. {COMBINED_ICON} {COMBINED_NAME} uses all four "
+            "inputs at once without double counting.")
 
 
 def map_tiles(pct: float, local: bool = False) -> list[dict]:

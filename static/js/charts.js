@@ -2,7 +2,7 @@
  *
  *   #ch   10,000 simulated years (histogram of the selected driver vs the baseline)
  *   #cs   cause and effect: calculated palay against each climate input (four panels)
- *   #ey   expected yield vs resulted yield, one group of bars per driver
+ *   #ey   expected yield vs resulted yield, one group per driver + "All inputs combined"
  *
  * Python sends every number (POST /api/simulate and GET /api/simulate/models);
  * this file only draws them. The histogram and the selected point glide to
@@ -26,7 +26,7 @@ const Charts = (() => {
   function update(result, models, opts = {}) {
     R = result;
     M = models || M;
-    const sel = R.results[R.selected], H = R.histogram;
+    const sel = R.selected == 4 ? R.combined : R.results[R.selected], H = R.histogram;
     ht = H.current.slice();
     bb = H.baseline.slice();
     tg = {xs: sel.xs, mu: sel.mu, p5: sel.p5, p95: sel.p95, ym: Math.max(...ht, ...bb) * 1.18};
@@ -95,10 +95,19 @@ const Charts = (() => {
     g.fillStyle = css('--dn'); g.textAlign = 'right';
     g.fillText('Y* low-year line ' + fmt(r100(Ystar)), X(Ystar) - 4, T + 4);
 
-    g.strokeStyle = tx; g.lineWidth = 2; g.beginPath();                                 // mean
-    g.moveTo(X(cur.mu), T + 8); g.lineTo(X(cur.mu), T + ph); g.stroke();
-    g.fillStyle = tx; g.textAlign = 'left'; g.fillText('mean ' + fmt(r100(cur.mu)), X(cur.mu) + 4, T + 16);
-    g.lineWidth = 5; g.beginPath(); g.moveTo(X(cur.p5), T + ph - 3); g.lineTo(X(cur.p95), T + ph - 3); g.stroke();  // 90% range
+    // mean line and 90% range, kept on the chart even when an extreme storm pushes them off scale
+    const xLo = L, xHi = L + pw, cx = v => Math.min(xHi, Math.max(xLo, X(v)));
+    const off = cur.mu < B0 ? ' ◄ off scale' : cur.mu > B0 + NB * BW ? ' off scale ►' : '';
+    g.strokeStyle = tx; g.lineWidth = 2; g.beginPath();
+    g.moveTo(cx(cur.mu), T + 8); g.lineTo(cx(cur.mu), T + ph); g.stroke();
+    g.fillStyle = tx; g.textAlign = cx(cur.mu) > xHi - 120 ? 'right' : 'left';
+    g.fillText('mean ' + fmt(r100(cur.mu)) + off, cx(cur.mu) + (g.textAlign == 'right' ? -4 : 4), T + 16);
+    g.lineWidth = 5; g.beginPath(); g.moveTo(cx(cur.p5), T + ph - 3); g.lineTo(cx(cur.p95), T + ph - 3); g.stroke();  // 90% range
+    if (off) {                                  // share of simulated years that fall outside the chart
+      const shown = hb.reduce((a, b) => a + b, 0);
+      g.fillStyle = css('--dn'); g.textAlign = 'left';
+      g.fillText(fmt((1 - shown) * 100) + '% of simulated years are below 50k MT', L + 4, T + 32);
+    }
   }
 
   /* ------------------------------------------------------------ cause and effect */
@@ -238,7 +247,7 @@ const Charts = (() => {
       g.fillStyle = tx; g.textAlign = 'center'; g.fillText(fmt(y0, 2), cx - bw / 2 - 3, Y(y0) - 6);
       g.fillStyle = cc; g.font = 'bold 12px system-ui,sans-serif'; g.fillText(fmt(y, 2), bx, Y(hi) - 6);
       g.font = '12px system-ui,sans-serif';
-      g.fillStyle = tx; g.fillText(nar ? q.icon : q.icon + ' ' + q.name, cx, h - 48);
+      g.fillStyle = tx; g.fillText(nar || C.rows.length > 4 && gw < 150 ? q.icon : q.icon + ' ' + q.name, cx, h - 48);
       g.fillStyle = cc; g.fillText(sg(q.pct, 1) + '%', cx, h - 32);
       g.fillStyle = mu;
       if (ar > 0) g.fillText(nar ? fmt(q.resulted_mt, 1) + ' MT' : fmt(q.resulted_mt, 2) + ' MT on ' + fmt(ar, 2) + ' ha', cx, h - 16);
@@ -247,7 +256,7 @@ const Charts = (() => {
   }
 
   /* ------------------------------------------------------------ clicks and resize */
-  function selectFrom(i) { if (i >= 0 && i < 4 && typeof App !== 'undefined') App.select(i); }
+  function selectFrom(i) { if (i >= 0 && i <= 4 && typeof App !== 'undefined') App.select(i); }
 
   document.addEventListener('DOMContentLoaded', () => {
     $('#cs').addEventListener('click', e => {
@@ -257,7 +266,7 @@ const Charts = (() => {
     });
     $('#ey').addEventListener('click', e => {
       const q = e.currentTarget._g;
-      if (q) selectFrom(Math.floor((e.offsetX - q.L) / q.gw));
+      if (q) selectFrom(Math.floor((e.offsetX - q.L) / q.gw));        // groups 0–3 drivers, 4 combined
     });
   });
   addEventListener('resize', redraw);

@@ -13,9 +13,10 @@
 'use strict';
 
 const RiceField = (() => {
-  const RC = {lv: 1, tg: 1, e: 0, pct: 0, gp: 1, hv: 0, htg: 0, tf: 0, ar: 0, sel: 0, first: true};
+  const RC = {lv: 1, tg: 1, e: 0, pct: 0, gp: 1, hv: 0, htg: 0, tf: 0, ar: 0, sel: 0, vis: 0, storm: 0, first: true};
   let raf = 0;
-  const DRIVER_NAMES = ['rainfall', 'mean temperature', 'cyclone wind speed', 'cyclone frequency'];
+  const DRIVER_NAMES = ['rainfall', 'mean temperature', 'cyclone wind speed', 'cyclone frequency', 'all inputs combined'];
+  const STORMS = ['', 'tropical depression', 'tropical storm', 'typhoon', 'super typhoon'];
 
   /* Repeatable pseudo-random number for a plant or a raindrop (same pattern every frame). */
   const H = (a, b) => { const x = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return x - Math.floor(x); };
@@ -28,6 +29,8 @@ const RiceField = (() => {
     RC.ar = rf.area_ha;
     RC.htg = rf.harvest_mt;
     RC.sel = selected;
+    RC.vis = rf.visual !== undefined ? rf.visual : Math.min(selected, 3);   // which weather to draw
+    RC.storm = rf.storm || 0;                                              // 0 none … 4 super typhoon
     const cap = $('#rcap');
     if (cap) cap.textContent = rf.caption;
     if (RC.first) {            // first data: start fully grown, no animation
@@ -62,7 +65,7 @@ const RiceField = (() => {
     const c = $('#rc');
     if (!c || !c.clientWidth) return;
     const {g, w, h} = setupCanvas(c), lv = RC.lv, gp = RC.gp, e = RC.e;
-    const k = Math.max(0, Math.min(1, (e + 1) / 2)), Fi = RC.sel, hor = h * 0.5;
+    const k = Math.max(0, Math.min(1, (e + 1) / 2)), Fi = RC.vis, hor = h * 0.5, St = RC.storm;
 
     /* sky: colour depends on the selected driver and how extreme it is */
     const top = [`hsl(205,45%,${80 - 38 * k}%)`, `hsl(${205 - 170 * k},60%,${78 - 6 * k}%)`,
@@ -72,6 +75,7 @@ const RiceField = (() => {
     sk.addColorStop(1, `hsl(${Fi == 1 ? 50 : 200},40%,88%)`);
     g.fillStyle = sk;
     g.fillRect(0, 0, w, hor + 2);
+    if (St) { g.fillStyle = `rgba(35,40,52,${0.13 * St})`; g.fillRect(0, 0, w, hor + 2); }   // storm clouds darken the sky
 
     /* sun */
     const sr = Fi == 1 ? 14 + 24 * k : 16, sa = Fi == 1 ? 1 : 1 - 0.75 * k;
@@ -84,7 +88,7 @@ const RiceField = (() => {
     g.beginPath(); g.arc(w * 0.85, h * 0.14, sr, 0, 7); g.fill();
 
     /* clouds drifting */
-    const nc = Fi == 1 ? 1 : 2 + Math.round(4 * k);
+    const nc = St ? 4 + 2 * St : Fi == 1 ? 1 : 2 + Math.round(4 * k);
     for (let i = 0; i < nc; i++) {
       const cx = ((H(i, 5) * w + t * (8 + i * 3)) % (w + 120)) - 60, cy = h * (0.08 + 0.22 * H(i, 6));
       g.fillStyle = `rgba(${Fi == 1 ? 240 : 90},${Fi == 1 ? 240 : 100},${Fi == 1 ? 240 : 115},${Fi == 1 ? 0.55 : 0.35 + 0.4 * k})`;
@@ -103,7 +107,9 @@ const RiceField = (() => {
     for (let i = 0; i < 5; i++) g.fillRect(0, hor + (h - hor) * (0.12 + i * 0.2), w, 3);
 
     /* rice plants */
-    const wind = Fi == 2 ? 0.06 + 0.2 * k : Fi == 3 ? 0.05 + 0.14 * k : 0.05, lean = Fi == 2 || Fi == 3 ? 0.1 * k : 0;
+    /* a storm bends the plants harder; typhoons flatten them (lodging) */
+    const wind = St ? 0.1 + 0.08 * St : Fi == 2 ? 0.06 + 0.2 * k : Fi == 3 ? 0.05 + 0.14 * k : 0.05;
+    const lean = St ? 0.06 * St : Fi == 2 || Fi == 3 ? 0.1 * k : 0;
     const health = Math.max(0, Math.min(1, (lv - 0.7) / 0.6)), hue = 52 + health * 68;
     const dens = Math.min(1, Math.max(0.22, lv * 0.85)), gh = Math.pow(Math.max(0.45, Math.min(1.45, lv)), 1.2);
     const RW = 5, CL = 18;
@@ -149,7 +155,7 @@ const RiceField = (() => {
     g.fillStyle = 'rgba(255,255,255,.95)'; g.textAlign = 'right'; g.fillText('average year', w - 8, y4 - 4);
 
     /* rain (rainfall and cyclone frequency) */
-    const nr = Fi == 0 ? Math.round(15 + 90 * k) : Fi == 3 ? Math.round(14 * k) : 0;
+    const nr = St ? Math.round(40 + 45 * St) : Fi == 0 ? Math.round(15 + 90 * k) : Fi == 3 ? Math.round(14 * k) : 0;
     g.strokeStyle = 'rgba(190,215,245,.75)'; g.lineWidth = 1.2;
     for (let i = 0; i < nr; i++) {
       const rx = (H(i, 1) * w + t * 30 * (wind * 6 + 0.3)) % w, ry = (H(i, 2) * h + t * (320 + H(i, 3) * 200)) % (h * 0.92);
@@ -157,7 +163,7 @@ const RiceField = (() => {
     }
 
     /* wind streaks (cyclone wind and frequency) */
-    const nw = Fi >= 2 ? Math.round(6 + 20 * k) : 0;
+    const nw = St ? Math.round(10 + 12 * St) : Fi >= 2 ? Math.round(6 + 20 * k) : 0;
     g.strokeStyle = 'rgba(255,255,255,.5)';
     for (let i = 0; i < nw; i++) {
       const wx = (H(i, 7) * w + t * (160 + H(i, 8) * 160)) % (w + 80) - 40, wy = h * (0.1 + 0.8 * H(i, 4));
@@ -186,7 +192,7 @@ const RiceField = (() => {
     g.fill(); g.globalAlpha = 1;
     g.fillStyle = css(cl); g.font = 'bold 20px system-ui,sans-serif'; g.textAlign = 'left'; g.fillText(tx, 16, 32);
     g.fillStyle = css('--mu'); g.font = '12px system-ui,sans-serif';
-    g.fillText('palay vs average · ' + DRIVER_NAMES[Fi], 16, 48);
+    g.fillText('palay vs average · ' + (St ? STORMS[St] : DRIVER_NAMES[RC.sel]), 16, 48);
     g.fillStyle = css('--tx');
     g.fillText(RC.ar > 0 ? 'Harvest ' + fmt(RC.hv, 2) + ' MT on ' + fmt(RC.ar, 2) + ' ha' : 'Enter area planted in section 1', 16, 64);
   }

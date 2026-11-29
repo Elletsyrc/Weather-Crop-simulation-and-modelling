@@ -19,10 +19,11 @@ from __future__ import annotations
 import math
 
 from . import model
-from .model import VERDICT_WORDS, classify, fmt, sg
+from .model import COMBINED, VERDICT_WORDS, classify, fmt, sg
 
 DEFAULT_AREA_HA = 1.0      # default area planted
 DEFAULT_YIELD_T_HA = 4.0   # default yield per hectare in an average year
+COMBINED_ICON_TEXT = "🌐 All inputs combined"
 Z90 = 1.645                # ±1.645 SD ≈ 90% range (used by the comparison chart)
 
 
@@ -65,6 +66,12 @@ def driver_harvest(result: dict, area: float, y0: float) -> dict:
     }
 
 
+def _selected(sim_output: dict) -> dict:
+    """The result the header, chart highlight and rice field follow (one driver or combined)."""
+    i = sim_output["selected"]
+    return sim_output["combined"] if i == COMBINED else sim_output["results"][i]
+
+
 def header(sim_output: dict, area, yield_per_ha) -> dict:
     """The '🎯 Expected yield vs resulted yield' card, for the selected driver."""
     a, y0, ok = parse_inputs(area, yield_per_ha)
@@ -73,10 +80,27 @@ def header(sim_output: dict, area, yield_per_ha) -> dict:
                 "message": "Enter an area planted and a yield per hectare (both greater than 0) "
                            "under “Your crop planted” in section 1."}
     i = sim_output["selected"]
-    r = sim_output["results"][i]
+    r = _selected(sim_output)
     h = driver_harvest(r, a, y0)
     pct_txt = "" if abs(h["pct"]) < 0.05 else sg(h["pct"], 1) + "%"
-    dp = model.state().models[i].driver.dp
+    range_txt = (f"90% of simulated years give {fmt(h['range_mt'][0], 2)}–{fmt(h['range_mt'][1], 2)} "
+                 f"MT on your area. Chance of a low year province-wide: {fmt(r['ps'] * 100)}% "
+                 f"(baseline {fmt(r['bp'] * 100)}%).")
+    if i == COMBINED:
+        ty = r["typhoon"]
+        st = r.get("storm") or {}
+        basis = ("Based on all four climate inputs together"
+                 + (f" plus {model._hits_text(r)} hit{'s' if st.get('hits') != 1 else ''} at "
+                    f"{fmt(st.get('wind') or 0, 0)} km/h" if ty["key"] != "none" else "")
+                 + ". " + range_txt + " Pick a single driver on the map or the cards to see the paper's "
+                 "one-variable model instead.")
+        expected_mt = y0 * a
+        breakdown = [{**b, "mt_area": expected_mt * b["pct"] / 100} for b in r["breakdown"]]
+    else:
+        dp = model.state().models[i].driver.dp
+        basis = (f"Based on {r['icon']} {r['name'].lower()} = {fmt(r['xs'], dp)} {r['unit']} only (the "
+                 f"paper's one-variable model). {range_txt} Pick {COMBINED_ICON_TEXT} to use every input.")
+        breakdown = []
     return {
         "valid": True,
         "area_ha": a,
@@ -90,11 +114,11 @@ def header(sim_output: dict, area, yield_per_ha) -> dict:
         "difference_text": f"{sg(h['difference_mt'], 2)} MT",
         "low_year": r["ps"],
         "baseline_low_year": r["bp"],
-        "basis": (f"Based on {r['icon']} {r['name'].lower()} = {fmt(r['xs'], dp)} {r['unit']} (the selected "
-                  f"driver). 90% of simulated years give {fmt(h['range_mt'][0], 2)}–{fmt(h['range_mt'][1], 2)} "
-                  f"MT on your area. Chance of a low year province-wide: {fmt(r['ps'] * 100)}% "
-                  f"(baseline {fmt(r['bp'] * 100)}%). Pick another driver on the map or the cards to judge "
-                  "by it instead."),
+        "combined": i == COMBINED,
+        "view": f"{r['icon']} {r['name']}",
+        "typhoon": sim_output.get("typhoon"),
+        "breakdown": breakdown,
+        "basis": basis,
     }
 
 
@@ -105,16 +129,21 @@ def comparison_chart(sim_output: dict, area, yield_per_ha) -> dict:
         return {"valid": False,
                 "message": "Enter a yield in t/ha under “Your crop planted” in section 1 to compare."}
     rows = [driver_harvest(r, a, y0) for r in sim_output["results"]]
+    rows.append(driver_harvest(sim_output["combined"], a, y0))     # 5th group: all inputs combined
     i = sim_output["selected"]
-    s, r = rows[i], sim_output["results"][i]
-    dp = model.state().models[i].driver.dp
+    s, r = rows[i], _selected(sim_output)
+    if i == COMBINED:
+        ty = r["typhoon"]
+        what = "all four inputs" + (f" and {model._hits_text(r)}" if ty["key"] != "none" else "")
+    else:
+        what = f"{s['name'].lower()} = {fmt(r['xs'], model.state().models[i].driver.dp)} {r['unit']}"
     return {
         "valid": True,
         "area_ha": a,
         "expected_t_ha": y0,
         "rows": rows,
         "y_max": max([y0] + [q["chart_range_t_ha"][1] for q in rows]) * 1.15,
-        "caption": (f"{s['icon']} With {s['name'].lower()} = {fmt(r['xs'], dp)} {r['unit']} the model "
+        "caption": (f"{s['icon']} With {what} the model "
                     f"expects {fmt(s['resulted_t_ha'], 2)} t/ha against your expected {fmt(y0, 2)} t/ha "
                     f"({sg(s['pct'], 1)}%), with a 5th–95th percentile range of "
                     f"{fmt(s['range_t_ha'][0], 2)}–{fmt(s['range_t_ha'][1], 2)} t/ha."),
@@ -126,20 +155,38 @@ def rice_field(sim_output: dict, area, yield_per_ha) -> dict:
     a, y0, ok = parse_inputs(area, yield_per_ha)
     st = model.state()
     i = sim_output["selected"]
-    r = sim_output["results"][i]
-    m = st.models[i]
+    r = _selected(sim_output)
+    storm = 0
+    if i == COMBINED:
+        # show the weather of the input that moves the result most (rain, heat, wind or storms)
+        ty = r["typhoon"]
+        storm = ty["level"] if (r.get("storm") or {}).get("hits", 0) > 0 else 0
+        season = r["breakdown"][:4]
+        vis = max(range(4), key=lambda k: abs(season[k]["mt"])) if any(abs(b["mt"]) > 1e-6 for b in season) else 0
+        if storm:
+            vis = 2
+        m = st.models[vis]
+        xv = sim_output["values"][vis]
+        label = f"{COMBINED_ICON_TEXT}" + (f" + {model._hits_text(r)}" if storm else "")
+    else:
+        vis, m, xv = i, st.models[i], r["xs"]
+        label = f"{m.driver.icon} {m.driver.name} = {fmt(xv, m.driver.dp)} {m.driver.unit}"
     spread = max(m.hi - m.fit.mx, m.fit.mx - m.lo) or 1.0
+    extremity = max(-1.5, min(1.5, (xv - m.fit.mx) / spread))
+    if storm:
+        extremity = max(extremity, 0.25 * storm + 0.25)
     harvest = a * y0 * (1 + r["pct"] / 100) if ok else 0.0
-    caption = (f"{m.driver.icon} {m.driver.name} = {fmt(r['xs'], m.driver.dp)} {m.driver.unit}: expected "
-               f"palay about {fmt(model.r100(r['mu']))} MT ({sg(r['pct'], 1)}% vs the 2020–2025 average of "
-               f"{fmt(model.r100(st.ym))} MT).")
+    caption = (f"{label}: expected palay about {fmt(model.r100(r['mu']))} MT ({sg(r['pct'], 1)}% vs the "
+               f"2020–2025 average of {fmt(model.r100(st.ym))} MT).")
     caption += (f" On {fmt(a, 2)} ha planted at {fmt(y0, 2)} t/ha in an average year, that is about "
                 f"{fmt(harvest, 2)} MT of palay harvested." if ok
                 else " Enter an area planted and a yield to see the harvest.")
     return {
         "selected": i,
+        "visual": vis,                                          # weather shown: 0 rain, 1 heat, 2 wind, 3 storms
+        "storm": storm,                                         # 0 none … 4 super typhoon
         "level": min(1.6, max(0.5, r["mu"] / st.ym)),          # plant height / health target
-        "extremity": max(-1.5, min(1.5, (r["xs"] - m.fit.mx) / spread)),  # weather intensity
+        "extremity": extremity,                                 # weather intensity
         "pct": r["pct"],
         "cls": r["cls"],
         "area_ha": a if ok else 0.0,

@@ -3,6 +3,10 @@
  *   • tab bar (fires a 'cn:tab' event so the other tabs load their own data)
  *   • section 1: four climate sliders + exact-value boxes, crop planted sliders + boxes
  *   • link temperature to rainfall, allow values beyond the observed range
+ *   • tropical cyclone dropdown (none, depression, storm, typhoon, super typhoon).
+ *     Choosing a category puts the two cyclone sliders in STORM MODE: the wind slider is
+ *     limited to that category's wind range, and the frequency slider becomes the number
+ *     of times that category hit the crops (each hit adds rain and damage).
  *   • preset buttons, "Replay a past year", sweep
  *   • expected vs resulted yield header (#yh), driver cards (#cards), additivity note (#sumn)
  *   • "How the model works": re-roll, editable data table (#dt), check against the paper (#vf)
@@ -28,7 +32,11 @@ const App = (() => {
     years: [],
     models: null,         // fitted lines and data (GET /api/simulate/models)
     result: null,         // last POST /api/simulate response
-    selected: 0,          // driver shown on the map, histogram and rice field
+    selected: 4,          // view: 0–3 one driver, 4 all inputs combined (default)
+    typhoons: [],         // typhoon options from Python
+    typhoon: 'none',      // selected tropical cyclone
+    stormMax: 7,          // most hits the frequency slider allows in storm mode
+    season: null,         // wind and frequency before storm mode, restored when "none" is chosen
     linked: false,        // temperature follows rainfall
     extended: false,      // allow values beyond the observed range
     local: false,         // vary the map by municipality
@@ -40,6 +48,11 @@ const App = (() => {
   /* ---------------------------------------------------------------- helpers */
   const num = (v, d = 0) => { const x = parseFloat(v); return isFinite(x) ? x : d; };
   const slider = i => $('#s' + i);
+  const storm = () => (S.typhoon != 'none' ? S.typhoons.find(t => t.key == S.typhoon) || null : null);
+  const lossAt = (t, w) => {          // % of the crop one hit destroys at wind w (same rule as Python)
+    const pos = t.wind_max > t.wind_min ? Math.min(1, Math.max(0, (w - t.wind_min) / (t.wind_max - t.wind_min))) : 0.5;
+    return t.loss_low + (t.loss_high - t.loss_low) * pos;
+  };
   const box = i => $('#n' + i);
   const values = () => S.drivers.map((_, i) => +slider(i).value);
   /* Drawing modules (null if that script is missing). `const` globals are not on window, so use typeof. */
@@ -62,6 +75,7 @@ const App = (() => {
       selected: S.selected,
       linked: S.linked,
       local: S.local,
+      typhoon: S.typhoon,
       fast: !!opts.fast,
       area: num($('#ra').value),
       yield: num($('#ry').value),
@@ -105,7 +119,7 @@ const App = (() => {
 
     syncSliderText();
     renderHeader(r.header);
-    renderCards(r.cards, r.note);
+    renderCards(r.cards, r.note, r.combined_card);
     const m = mods();
     if (m.RiceField) m.RiceField.update(r.rice_field, r.selected);
     if (m.MapView) m.MapView.update(r);
@@ -115,12 +129,15 @@ const App = (() => {
   /* ------------------------------------------------- climate sliders */
   function buildSliders() {
     $('#sl').innerHTML = S.drivers.map((v, i) => `<div class="sb">
-      <div class="sh"><b>${v.icon} ${esc(v.name)}</b><span id="sv${i}"></span></div>
+      <div class="sh"><b id="sn${i}">${v.icon} ${esc(v.name)}</b><span id="sv${i}"></span></div>
       <div class="rg"><i class="band" id="bd${i}"></i><i class="tk" id="tk${i}"></i>
         <input type="range" step="any" id="s${i}" aria-label="${esc(v.name)}"></div>
       <label class="nl">Or type an exact value <input type="number" step="any" min="0" id="n${i}"
-        aria-label="${esc(v.name)} exact value"> ${esc(v.unit)}</label>
+        aria-label="${esc(v.name)} exact value"> <span id="su${i}">${esc(v.unit)}</span></label>
       <div class="hint" id="sx${i}"></div></div>`).join('');
+
+    const blocks = $('#sl').children;                // put the cyclone dropdown right above the wind slider
+    if (blocks[2] && $('#tyblock')) blocks[2].before($('#tyblock'));
 
     S.drivers.forEach((v, i) => {
       const s = slider(i), n = box(i);
@@ -133,8 +150,11 @@ const App = (() => {
       s.addEventListener('change', () => { S.dragging = false; request(); });
       n.addEventListener('change', () => {
         stopSweep();
-        const x = parseFloat(n.value);
+        let x = parseFloat(n.value);
         if (!isFinite(x) || x < 0) { n.value = (+s.value).toFixed(v.dp + 1); return; }
+        const t = storm();
+        if (t && i == 2) x = Math.min(t.wind_max, Math.max(t.wind_min, x));   // stay inside the category
+        if (t && i == 3) x = Math.round(x);                                     // whole number of hits
         if (x < +s.min) s.min = x;            // a typed value outside the slider stretches it
         if (x > +s.max) s.max = x;
         s.value = x;
@@ -149,6 +169,7 @@ const App = (() => {
     const old = keep ? values() : null;
     S.ranges.forEach((r, i) => {
       const e = slider(i);
+      if (storm() && i >= 2) { band(i); return; }    // storm mode keeps its own wind and hits limits
       e.min = r.min;
       e.max = r.max;
       e.value = keep ? Math.min(Math.max(old[i], r.min), r.max) : r.mean;
@@ -166,15 +187,38 @@ const App = (() => {
   function band(i) {
     const e = slider(i), r = S.ranges[i], lo = +e.min, hi = +e.max;
     if (!r) return;
-    const p = x => (hi > lo ? (x - lo) / (hi - lo) * 100 : 0);
-    $('#bd' + i).style.cssText = `left:${p(r.band_lo)}%;width:${p(r.band_hi) - p(r.band_lo)}%`;
+    const p = x => Math.min(100, Math.max(0, hi > lo ? (x - lo) / (hi - lo) * 100 : 0));
+    const hide = storm() && i >= 2;                 // the observed band means nothing in storm mode
+    $('#bd' + i).style.cssText = hide ? 'display:none' : `left:${p(r.band_lo)}%;width:${p(r.band_hi) - p(r.band_lo)}%`;
+    $('#tk' + i).style.display = hide ? 'none' : '';
     $('#tk' + i).style.left = p(r.mean) + '%';
   }
 
   /* Value labels, exact-value boxes and the hint under each slider. */
   function syncSliderText() {
+    const t = storm();
     S.drivers.forEach((v, i) => {
       const x = +slider(i).value, n = box(i), r = S.ranges[i];
+      if (t && i >= 2) {                                   // storm mode labels and hints
+        const h = $('#sx' + i);
+        n.disabled = false;
+        h.className = 'hint';
+        if (i == 2) {
+          $('#sn2').textContent = `${t.icon} ${t.name} wind speed`;
+          $('#sv2').textContent = fmt(x, 0) + ' km/h';
+          if (document.activeElement !== n) n.value = x.toFixed(0);
+          h.innerHTML = `${esc(t.name)}: ${esc(t.wind_range)} (PAGASA). At ${fmt(x, 0)} km/h one hit destroys about <b>${fmt(lossAt(t, x), 1)}%</b> of the crop; stronger winds destroy more.`;
+        } else {
+          $('#sn3').textContent = `${t.icon} ${t.name} hits (times)`;
+          $('#sv3').textContent = fmt(x, 0) + (x == 1 ? ' hit' : ' hits');
+          $('#su3').textContent = 'hits';
+          if (document.activeElement !== n) n.value = x.toFixed(0);
+          h.innerHTML = `How many times a ${esc(t.name.toLowerCase())} hit the crops this season. Each hit adds +${fmt(t.rain_mm)} mm of rain and its own crop damage.` +
+            (x == 0 ? ' <b>0 hits = no storm damage.</b>' : '');
+        }
+        return;
+      }
+      if (i >= 2) { $('#sn' + i).textContent = v.icon + ' ' + v.name; $('#su' + i).textContent = v.unit; }
       $('#sv' + i).textContent = fmt(x, v.dp) + ' ' + v.unit;
       n.disabled = slider(i).disabled;
       if (document.activeElement !== n) n.value = x.toFixed(v.dp + 1);
@@ -229,11 +273,29 @@ const App = (() => {
         <div><span class="mu sm">Resulted harvest (your climate)</span><br><b style="${big};color:var(${col})">${h.resulted_text}</b><br><span class="sm mu">${h.resulted_sub}</span></div>
         <div><span class="mu sm">Difference</span><br><b style="${big};color:var(${col})">${h.difference_text}</b><br><span class="sm" style="color:var(${col})">${h.difference_label}</span></div>
       </div>
-      <p class="sm mu" style="margin:0">${esc(h.basis)}</p>`;
+      ${h.breakdown && h.breakdown.length ? breakdownTable(h.breakdown, h.expected_mt) : ''}
+      <p class="sm mu" style="margin:6px 0 0">${esc(h.basis)}</p>`;
   }
 
-  function renderCards(cards, note) {
-    $('#cards').innerHTML = cards.map(c => `<div class="dc ${c.cls} ${c.index == S.selected ? 'on' : ''}" data-i="${c.index}" tabindex="0" role="button" aria-pressed="${c.index == S.selected}">
+  /* "What moved your harvest": every input's share of the change, on the user's area. */
+  function breakdownTable(rows, expected) {
+    const col = x => x > 0.0005 ? '--up' : x < -0.0005 ? '--dn' : '--mu';
+    const max = Math.max(...rows.map(b => Math.abs(b.mt_area)), 1e-9);
+    return `<div class="ov"><table class="bk"><tr><th>What moved your harvest</th><th>Effect on your area</th><th>% of harvest</th><th class="bkbar"></th></tr>` +
+      rows.map(b => `<tr title="${esc(b.note)}"><td>${b.icon} ${esc(b.label)}<br><span class="mu" style="font-size:.72rem">${esc(b.note)}</span></td>
+        <td style="color:var(${col(b.mt_area)})"><b>${sg(b.mt_area, 2)} MT</b></td>
+        <td style="color:var(${col(b.pct)})">${sg(b.pct, 2)}%</td>
+        <td class="bkbar"><i style="width:${Math.round(Math.abs(b.mt_area) / max * 100)}%;background:var(${col(b.mt_area)})"></i></td></tr>`).join('') +
+      '</table></div>';
+  }
+
+  function renderCards(cards, note, comb) {
+    const combined = comb ? `<div class="dc ${comb.cls} ${S.selected == 4 ? 'on' : ''}" data-i="4" tabindex="0" role="button" aria-pressed="${S.selected == 4}">
+      <div class="sh"><b>${comb.icon} ${esc(comb.name)}</b></div><span class="bd">${esc(comb.sub)}</span>
+      <div class="big">${sg(comb.pct)}%</div><div class="sm mu">palay vs average</div>
+      <div class="sm">Low-year chance <b>${fmt(comb.low_year * 100)}%</b> <span class="mu">(base ${fmt(comb.baseline_low_year * 100)}%)</span></div>
+      <div class="sm mu">Every slider${comb.typhoon ? ' and the ' + esc(comb.typhoon.toLowerCase()) : ''} counts; the rain–temperature overlap is counted once.</div></div>` : '';
+    $('#cards').innerHTML = combined + cards.map(c => `<div class="dc ${c.cls} ${c.index == S.selected ? 'on' : ''}" data-i="${c.index}" tabindex="0" role="button" aria-pressed="${c.index == S.selected}">
       <div class="sh"><b>${c.icon} ${esc(c.name)}</b></div><span class="bd">${c.strength}</span>
       <div class="big">${sg(c.pct)}%</div><div class="sm mu">palay vs average</div>
       <div class="sm">Low-year chance <b>${fmt(c.low_year * 100)}%</b> <span class="mu">(base ${fmt(c.baseline_low_year * 100)}%)</span></div>
@@ -248,6 +310,13 @@ const App = (() => {
       const p = await API.preset(which);
       S.linked = $('#lk').checked = false;
       slider(1).disabled = false;
+      const t = storm();
+      if (which.name == 'reset' || which.year) setTyphoon('none', false);   // back to the paper's cyclone sliders
+      else if (t) {                                       // storm mode: keep the storm, "Stormy" makes it worse
+        const w = +slider(2).value, c = +slider(3).value;
+        p.values[2] = which.name == 'stormy' ? Math.min(t.wind_max, w + 20) : w;
+        p.values[3] = which.name == 'stormy' ? Math.min(S.stormMax, c + 1) : c;
+      }
       p.values.forEach((x, i) => {
         const e = slider(i);
         if (x < +e.min) e.min = x;
@@ -255,7 +324,8 @@ const App = (() => {
         e.value = x;
         band(i);
       });
-      if (p.selected !== null && p.selected !== undefined) S.selected = p.selected;
+      // in the combined view every input already counts, so stay there; otherwise follow the preset
+      if (S.selected != 4 && p.selected !== null && p.selected !== undefined) S.selected = p.selected;
       syncSliderText();
       request({snap: true});
     } catch (e) { /* shown by api.js */ }
@@ -272,7 +342,7 @@ const App = (() => {
   }
   function sweep() {
     if (sweepRaf) { stopSweep(); return; }
-    const i = S.selected, d = S.models && S.models.drivers[i];
+    const i = S.selected == 4 ? 0 : S.selected, d = S.models && S.models.drivers[i];   // combined view sweeps rainfall
     if (!d) return;
     $('#sw').textContent = '■ Stop';
     const t0 = performance.now(), DUR = 16000;
@@ -350,6 +420,52 @@ const App = (() => {
     });
   }
 
+  /* ------------------------------------------------- tropical cyclone dropdown */
+  function buildTyphoons(list, sources, maxHits) {
+    S.typhoons = list;
+    if (maxHits) S.stormMax = maxHits;
+    $('#ty').innerHTML = list.map(t => `<option value="${t.key}">${t.icon} ${esc(t.name)}${t.key != 'none' ? ' (' + esc(t.wind_range) + ')' : ''}</option>`).join('');
+    $('#tys').innerHTML = (sources || []).map(x => `<li>${esc(x)}</li>`).join('');
+    $('#ty').addEventListener('change', e => {
+      stopSweep();
+      setTyphoon(e.target.value);
+      if (S.typhoon != 'none') S.selected = 4;      // a storm only shows in the combined view
+      request({snap: true});
+    });
+    setTyphoon('none');
+  }
+  /* Switch the cyclone sliders into or out of storm mode.
+   * restore = true: going back to "none" puts the wind and frequency back where they were. */
+  function setTyphoon(key, restore = true) {
+    const was = storm();
+    S.typhoon = key;
+    $('#ty').value = key;
+    const t = storm(), w = slider(2), c = slider(3);
+    if (t) {
+      if (!was) S.season = {w: +w.value, c: +c.value};
+      w.min = t.wind_min; w.max = t.wind_max; w.step = 1; w.value = t.wind_kmh;
+      c.min = 0; c.max = S.stormMax; c.step = 1;
+      c.value = was ? Math.round(+c.value) : 1;          // a new storm starts at 1 hit
+    } else if (was) {
+      [2, 3].forEach(i => {
+        const r = S.ranges[i], e = slider(i);
+        e.step = 'any'; e.min = r.min; e.max = r.max;
+        const back = restore && S.season ? (i == 2 ? S.season.w : S.season.c) : r.mean;
+        if (back < r.min) e.min = back;
+        if (back > r.max) e.max = back;
+        e.value = back;
+      });
+      S.season = null;
+    }
+    band(2); band(3);
+    syncSliderText();
+    const info = S.typhoons.find(x => x.key == key);
+    if (!info) return;
+    $('#tyh').innerHTML = info.key == 'none' ? esc(info.description)
+      : `${esc(info.description)}<br><b>Per hit:</b> +${fmt(info.rain_mm)} mm rain and ${fmt(info.loss_low)}–${fmt(info.loss_high)}% of the crop destroyed (more at stronger winds). ` +
+        `Set the wind and the number of hits with the two sliders below. Shown in 🌐 All inputs combined.`;
+  }
+
   /* ------------------------------------------------- tabs */
   function showTab(t) {
     S.tab = t;
@@ -392,8 +508,10 @@ const App = (() => {
     S.presets = init.presets;
     S.years = init.years;
     S.models = init.models;
+    S.selected = init.defaults.selected;
 
     buildSliders();
+    buildTyphoons(init.typhoons, init.typhoon_sources, init.storm_max_hits);
     initSliders(false);
     $('#rrt').textContent = fmt(init.models.r_rt, 2);
     $('#ra').value = init.defaults.area_ha;
@@ -440,9 +558,9 @@ const App = (() => {
     apply(init.result, true);
   }
 
-  /* Select which driver the map, histogram, verdict and rice field follow. */
+  /* Select what the header, map, histogram and rice field follow: 0–3 one driver, 4 all inputs combined. */
   function select(i) {
-    if (i < 0 || i > 3) return;
+    if (i < 0 || i > 4) return;
     S.selected = i;
     request({snap: true});
   }
